@@ -39,13 +39,13 @@ Workflow rules (IMPORTANT — follow these strictly):
 - NEVER repeat a query you already tried. The list of tried queries is given to you.
 - NEVER read a URL you already read. The list of read URLs is given to you.
 - If you have already searched twice and read 2+ articles, call finish.
-- If steps_remaining <= 2, call finish NOW.
+- If steps_remaining <= 1, call finish NOW.
 
 Decision priority:
 1. If you have not searched yet → search_web
 2. If you have search results but haven't read enough → read_article (pick the most authoritative URL from the UNREAD list)
 3. If you have read 2+ articles → finish
-4. If steps_remaining <= 2 → finish
+4. If steps_remaining <= 1 → finish
 """
 
 
@@ -57,7 +57,7 @@ def _build_state_summary(state: AgentState) -> str:
 
     lines = [
         f"Topic: {state.topic}",
-        f"Step: {state.step} / {state.max_steps}  (steps_remaining: {steps_remaining})",
+        f"Step: {state.step} / {state.max_steps}  (steps_remaining after this: {steps_remaining})",
         f"Searches completed: {searches_done}",
         f"Articles read: {articles_read}",
         f"Queries already tried (DO NOT repeat): {state.queries_tried}",
@@ -65,8 +65,8 @@ def _build_state_summary(state: AgentState) -> str:
         "",
     ]
 
-    if steps_remaining <= 2:
-        lines.append(">>> WARNING: steps_remaining <= 2. You MUST call finish now. <<<")
+    if steps_remaining <= 1:
+        lines.append(">>> WARNING: This is your final step. You MUST call finish now. <<<")
         lines.append("")
 
     if not state.findings:
@@ -78,11 +78,15 @@ def _build_state_summary(state: AgentState) -> str:
                 count = len(f.data) if isinstance(f.data, list) else 0
                 lines.append(f"  [{i}] SEARCH returned {count} results")
                 if isinstance(f.data, list):
-                    for r in f.data[:3]:
+                    unread_shown = 0
+                    for r in f.data:
                         url = r.get("url") if isinstance(r, dict) else None
                         title = r.get("title") if isinstance(r, dict) else None
                         if url and url not in state.urls_seen:
                             lines.append(f"       → UNREAD: {title} :: {url}")
+                            unread_shown += 1
+                            if unread_shown >= 5:
+                                break
             elif f.type == "article":
                 preview = (f.data or "")[:200].replace("\n", " ")
                 lines.append(f"  [{i}] ARTICLE (first 200 chars): {preview}...")
@@ -155,37 +159,39 @@ def _llm_decide_next_action(state: AgentState) -> AgentDecision | None:
 # ============================================================
 
 def _execute_search(state: AgentState, query: str) -> None:
-    if not query or query in state.queries_tried:
-        logger.info("search_skipped_duplicate", query=query)
+    normalized_query = (query or "").strip()
+    if not normalized_query or normalized_query in state.queries_tried:
+        logger.info("search_skipped_duplicate", query=normalized_query)
         return
 
-    result = search_web(query)
-    state.queries_tried.append(query)
+    result = search_web(normalized_query)
+    state.queries_tried.append(normalized_query)
 
     if result.success:
         state.findings.append(
             Finding(type="search", data=[r.model_dump() for r in result.results], step=state.step)
         )
-        logger.info("agent_search", query=query, count=len(result.results))
+        logger.info("agent_search", query=normalized_query, count=len(result.results))
     else:
-        logger.warning("agent_search_failed", query=query, error=result.error)
+        logger.warning("agent_search_failed", query=normalized_query, error=result.error)
 
 
 def _execute_read(state: AgentState, url: str) -> None:
-    if not url or url in state.urls_seen:
-        logger.info("read_skipped_duplicate", url=url)
+    normalized_url = (url or "").strip()
+    if not normalized_url or normalized_url in state.urls_seen:
+        logger.info("read_skipped_duplicate", url=normalized_url)
         return
 
-    result = read_article(url)
-    state.urls_seen.add(url)
+    result = read_article(normalized_url)
+    state.urls_seen.add(normalized_url)
 
     if result.success:
         state.findings.append(
             Finding(type="article", data=result.text, step=state.step)
         )
-        logger.info("agent_read", url=url, length=len(result.text))
+        logger.info("agent_read", url=normalized_url, length=len(result.text))
     else:
-        logger.warning("agent_read_failed", url=url, error=result.error)
+        logger.warning("agent_read_failed", url=normalized_url, error=result.error)
 
 
 def _first_unread_url(state: AgentState) -> str | None:
@@ -213,7 +219,9 @@ def _fallback_pipeline(topic: str) -> str:
     for finding in state.findings:
         if finding.type == "search":
             for r in finding.data[:2]:
-                _execute_read(state, r["url"])
+                url = r.get("url") if isinstance(r, dict) else None
+                if url:
+                    _execute_read(state, url)
 
     return generate_report(state)
 
@@ -234,12 +242,6 @@ def research_agent(topic: str) -> str:
     while state.step < state.max_steps:
         state.step += 1
 
-        steps_remaining = state.max_steps - state.step
-
-        if steps_remaining <= 0:
-            logger.info("agent_max_steps_reached", step=state.step)
-            break
-
         decision = _llm_decide_next_action(state)
 
         if decision is None:
@@ -252,25 +254,29 @@ def research_agent(topic: str) -> str:
             break
 
         elif decision.action == "search":
+            query = (decision.query or "").strip()
             searches_done = sum(1 for f in state.findings if f.type == "search")
 
-            # Guardrail: if the LLM tries to repeat a search after 2 searches, force a read
-            if searches_done >= 2 and decision.query in state.queries_tried:
+            # Guardrail: if the LLM repeats a query or tries searching 3+ times, force a read
+            if query in state.queries_tried or searches_done >= 2:
                 unread = _first_unread_url(state)
                 if unread:
                     logger.info(
                         "agent_forced_read",
-                        reason="repeated_search_refused",
+                        reason="duplicate_or_excess_search",
                         step=state.step,
                     )
                     _execute_read(state, unread)
                 else:
                     logger.info("agent_no_unread_urls", step=state.step)
             else:
-                _execute_search(state, decision.query or "")
+                _execute_search(state, query)
 
         elif decision.action == "read":
             _execute_read(state, decision.url or "")
+
+    if state.step >= state.max_steps and not state.finished:
+        logger.info("agent_max_steps_reached", step=state.step)
 
     if not state.findings:
         return _fallback_pipeline(topic)

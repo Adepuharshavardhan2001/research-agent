@@ -4,11 +4,11 @@ Tests for app.agent — the LLM-driven agent loop.
 Mocks the Groq LLM so no real API calls are made.
 Mocks the tools so no real network calls are made.
 """
+import json
 from unittest.mock import patch, MagicMock
 
-import pytest
-
 from app.agent import research_agent
+from app.config import AGENT_MAX_STEPS
 from app.schemas import SearchOutput, SearchResult, ReadOutput
 
 
@@ -18,7 +18,6 @@ from app.schemas import SearchOutput, SearchResult, ReadOutput
 
 def _make_tool_call(name: str, arguments: dict):
     """Build a fake Groq tool_call object."""
-    import json
     tc = MagicMock()
     tc.function.name = name
     tc.function.arguments = json.dumps(arguments)
@@ -96,7 +95,6 @@ def test_agent_falls_back_when_llm_finishes_without_research(
 
     result = research_agent("topic")
     assert result == "SHORT REPORT"
-    # Fallback runs because there were no findings
     assert mock_search.call_count == 1
     assert mock_report.call_count == 1
 
@@ -125,8 +123,7 @@ def test_agent_respects_max_steps(mock_report, mock_read, mock_search, mock_groq
 
     research_agent("topic")
 
-    from app.config import AGENT_MAX_STEPS
-    assert mock_groq.chat.completions.create.call_count <= AGENT_MAX_STEPS
+    assert mock_groq.chat.completions.create.call_count == AGENT_MAX_STEPS
 
 
 # ============================================================
@@ -154,7 +151,7 @@ def test_agent_dedupes_urls(mock_report, mock_read, mock_search, mock_groq):
 
 
 # ============================================================
-# Deduplication: same query is searched only once
+# Deduplication: same query is searched only once (forces read)
 # ============================================================
 
 @patch("app.agent.groq_client")
@@ -164,6 +161,7 @@ def test_agent_dedupes_urls(mock_report, mock_read, mock_search, mock_groq):
 def test_agent_dedupes_queries(mock_report, mock_read, mock_search, mock_groq):
     mock_report.return_value = "REPORT"
     mock_search.return_value = _fake_search_output()
+    mock_read.return_value = _fake_read_output("https://a.com")
 
     mock_groq.chat.completions.create.side_effect = [
         _make_llm_response([_make_tool_call("search_web", {"query": "topic"})]),
@@ -173,6 +171,7 @@ def test_agent_dedupes_queries(mock_report, mock_read, mock_search, mock_groq):
 
     research_agent("topic")
     assert mock_search.call_count == 1
+    assert mock_read.call_count == 1
 
 
 # ============================================================
@@ -219,6 +218,5 @@ def test_agent_no_tool_calls_treated_as_finish(
     mock_groq.chat.completions.create.return_value = empty_response
 
     result = research_agent("topic")
-    assert result is not None
-    # Fallback ran
+    assert result == "REPORT"
     assert mock_search.call_count == 1

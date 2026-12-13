@@ -1,9 +1,11 @@
 import structlog
 from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import JSONResponse
 from celery.result import AsyncResult
 
 from app.celery_worker import celery
 from app.memory import redis_client
+from app.tasks import run_research
 from app.schemas import (
     ResearchRequest,
     ResearchResponse,
@@ -30,14 +32,23 @@ def health():
     return HealthResponse()
 
 
-@app.get("/ready", response_model=ReadyResponse, tags=["system"])
+@app.get(
+    "/ready",
+    response_model=ReadyResponse,
+    responses={503: {"model": ReadyResponse}},
+    tags=["system"],
+)
 def ready():
     try:
         redis_client.ping()
         return ReadyResponse(status="ready", redis=True)
     except Exception as e:
         logger.error("readiness_failed", error=str(e))
-        return ReadyResponse(status="not_ready", redis=False, detail=str(e))
+        payload = ReadyResponse(status="not_ready", redis=False, detail=str(e))
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=payload.model_dump(),
+        )
 
 
 # ============================================================
@@ -51,16 +62,15 @@ def ready():
     tags=["research"],
 )
 def submit_research(request: ResearchRequest):
+    topic = request.topic.strip()
     try:
-        from app.tasks import run_research  # noqa: WPS433
+        task = run_research.delay(topic)
 
-        task = run_research.delay(request.topic)
-
-        logger.info("research_queued", task_id=task.id, topic=request.topic)
+        logger.info("research_queued", task_id=task.id, topic=topic)
         return ResearchResponse(task_id=task.id, status="queued")
 
     except Exception as e:
-        logger.error("research_queue_failed", topic=request.topic, error=str(e))
+        logger.error("research_queue_failed", topic=topic, error=str(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to queue task: {e}",

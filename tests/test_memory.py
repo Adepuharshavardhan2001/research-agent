@@ -1,8 +1,8 @@
 """
 Tests for app.memory — save/get/recent/clear against Redis.
 
-Uses a dedicated test key namespace so it doesn't collide with real data.
-Requires Redis running on localhost:6379.
+NOTE: Clears `memory:topic:*` and `memory:recent` keys before and after each test.
+Requires Redis running on localhost:6379 (skips automatically if unreachable).
 """
 import pytest
 
@@ -21,14 +21,6 @@ from app.schemas import MemoryEntry
 # Fixtures
 # ============================================================
 
-@pytest.fixture(autouse=True)
-def clean_redis():
-    """Clear memory keys before and after each test."""
-    clear_memory()
-    yield
-    clear_memory()
-
-
 @pytest.fixture
 def redis_available():
     """Skip the test if Redis is not reachable."""
@@ -38,11 +30,19 @@ def redis_available():
         pytest.skip("Redis not available")
 
 
+@pytest.fixture(autouse=True)
+def clean_redis(redis_available):
+    """Ensure Redis is reachable, then clear memory keys before and after each test."""
+    clear_memory()
+    yield
+    clear_memory()
+
+
 # ============================================================
 # save + get
 # ============================================================
 
-def test_save_and_get_memory(redis_available):
+def test_save_and_get_memory():
     ok = save_memory("test topic", "This is a test report.")
     assert ok is True
 
@@ -54,16 +54,17 @@ def test_save_and_get_memory(redis_available):
     assert entry.timestamp is not None
 
 
-def test_get_missing_topic_returns_none(redis_available):
+def test_get_missing_topic_returns_none():
     entry = get_memory("never researched topic")
     assert entry is None
 
 
-def test_save_overwrites_existing(redis_available):
+def test_save_overwrites_existing():
     save_memory("topic", "first report")
     save_memory("topic", "second report")
 
     entry = get_memory("topic")
+    assert entry is not None
     assert entry.report == "second report"
 
 
@@ -71,7 +72,7 @@ def test_save_overwrites_existing(redis_available):
 # Recent topics
 # ============================================================
 
-def test_recent_topics_lists_saved_topics(redis_available):
+def test_recent_topics_lists_saved_topics():
     save_memory("topic one", "r1")
     save_memory("topic two", "r2")
     save_memory("topic three", "r3")
@@ -82,7 +83,7 @@ def test_recent_topics_lists_saved_topics(redis_available):
     assert "topic one" in recent
 
 
-def test_recent_topics_order_is_newest_first(redis_available):
+def test_recent_topics_order_is_newest_first():
     save_memory("first", "r1")
     save_memory("second", "r2")
 
@@ -91,7 +92,7 @@ def test_recent_topics_order_is_newest_first(redis_available):
     assert recent[1] == "first"
 
 
-def test_get_last_memory(redis_available):
+def test_get_last_memory():
     save_memory("first", "r1")
     save_memory("last", "r2")
 
@@ -101,7 +102,7 @@ def test_get_last_memory(redis_available):
     assert last.report == "r2"
 
 
-def test_get_last_memory_when_empty(redis_available):
+def test_get_last_memory_when_empty():
     last = get_last_memory()
     assert last is None
 
@@ -110,7 +111,7 @@ def test_get_last_memory_when_empty(redis_available):
 # Clear
 # ============================================================
 
-def test_clear_memory_removes_all_topics(redis_available):
+def test_clear_memory_removes_all_topics():
     save_memory("a", "r1")
     save_memory("b", "r2")
 
@@ -122,7 +123,7 @@ def test_clear_memory_removes_all_topics(redis_available):
     assert get_recent_topics() == []
 
 
-def test_clear_memory_on_empty_returns_zero(redis_available):
+def test_clear_memory_on_empty_returns_zero():
     cleared = clear_memory()
     assert cleared == 0
 
@@ -131,7 +132,7 @@ def test_clear_memory_on_empty_returns_zero(redis_available):
 # Edge cases
 # ============================================================
 
-def test_save_memory_handles_empty_report(redis_available):
+def test_save_memory_handles_empty_report():
     ok = save_memory("topic", "")
     assert ok is True
 
@@ -140,7 +141,7 @@ def test_save_memory_handles_empty_report(redis_available):
     assert entry.report == ""
 
 
-def test_recent_topics_limit(redis_available):
+def test_recent_topics_limit():
     for i in range(5):
         save_memory(f"topic{i}", f"report{i}")
 

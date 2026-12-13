@@ -1,6 +1,10 @@
 from typing import Optional, Literal, Any
-from datetime import datetime
-from pydantic import BaseModel, Field, field_validator
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field, model_validator, field_validator
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 # ============================================================
@@ -32,6 +36,14 @@ class ReadInput(BaseModel):
     url: str = Field(..., min_length=8)
     max_chars: int = Field(default=8000, ge=100, le=20000)
 
+    @field_validator("url")
+    @classmethod
+    def _validate_http_url(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned.startswith(("http://", "https://")):
+            raise ValueError("url must start with http:// or https://")
+        return cleaned
+
 
 class ReadOutput(BaseModel):
     url: str
@@ -53,19 +65,13 @@ class AgentDecision(BaseModel):
     url: Optional[str] = None
     reasoning: Optional[str] = None
 
-    @field_validator("query")
-    @classmethod
-    def _query_required_for_search(cls, v, info):
-        if info.data.get("action") == "search" and not v:
+    @model_validator(mode="after")
+    def _validate_action_fields(self) -> "AgentDecision":
+        if self.action == "search" and not (self.query and self.query.strip()):
             raise ValueError("query is required when action='search'")
-        return v
-
-    @field_validator("url")
-    @classmethod
-    def _url_required_for_read(cls, v, info):
-        if info.data.get("action") == "read" and not v:
+        if self.action == "read" and not (self.url and self.url.strip()):
             raise ValueError("url is required when action='read'")
-        return v
+        return self
 
 
 # ============================================================
@@ -75,8 +81,9 @@ class AgentDecision(BaseModel):
 class Finding(BaseModel):
     type: Literal["search", "article"]
     data: Any
+    url: Optional[str] = None
     step: int
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=_utc_now)
 
 
 class AgentState(BaseModel):
@@ -128,4 +135,4 @@ class ReadyResponse(BaseModel):
 class MemoryEntry(BaseModel):
     topic: str
     report: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=_utc_now)

@@ -34,9 +34,9 @@ def test_tools_spec_shapes():
 # search_web
 # ============================================================
 
-@patch("app.tools.tavily.search")
-def test_search_web_success(mock_search):
-    mock_search.return_value = {
+@patch("app.tools._get_tavily_client")
+def test_search_web_success(mock_get_client):
+    mock_get_client.return_value.search.return_value = {
         "results": [
             {"url": "https://a.com", "title": "A", "content": "snippet A"},
             {"url": "https://b.com", "title": "B", "content": "snippet B"},
@@ -52,9 +52,9 @@ def test_search_web_success(mock_search):
     assert out.error is None
 
 
-@patch("app.tools.tavily.search")
-def test_search_web_filters_items_without_url(mock_search):
-    mock_search.return_value = {
+@patch("app.tools._get_tavily_client")
+def test_search_web_filters_items_without_url(mock_get_client):
+    mock_get_client.return_value.search.return_value = {
         "results": [
             {"url": "https://a.com", "title": "A", "content": "x"},
             {"title": "no url", "content": "y"},
@@ -65,9 +65,9 @@ def test_search_web_filters_items_without_url(mock_search):
     assert len(out.results) == 1
 
 
-@patch("app.tools.tavily.search")
-def test_search_web_api_failure_returns_error(mock_search):
-    mock_search.side_effect = Exception("Tavily down")
+@patch("app.tools._tavily_search_with_retry")
+def test_search_web_api_failure_returns_error(mock_search_retry):
+    mock_search_retry.side_effect = Exception("Tavily down")
     out = search_web("test query")
 
     assert out.success is False

@@ -1,6 +1,9 @@
-import os
-import logging
+import structlog
 from dotenv import load_dotenv
+
+# Load environment variables before importing app.config
+load_dotenv()
+
 from celery import Celery
 from celery.signals import worker_ready
 
@@ -10,9 +13,7 @@ from app.config import (
     TASK_TIME_LIMIT,
 )
 
-load_dotenv()
-
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger()
 
 celery = Celery(
     "research",
@@ -31,11 +32,14 @@ celery.conf.update(
     timezone="UTC",
     enable_utc=True,
 
-    # Broker connection reliability
+    # Broker & backend connection reliability
     broker_connection_retry_on_startup=True,
     broker_connection_max_retries=10,
     broker_transport_options={
         "visibility_timeout": 3600,
+        "socket_keepalive": True,
+    },
+    result_backend_transport_options={
         "socket_keepalive": True,
     },
 
@@ -59,4 +63,4 @@ celery.conf.update(
 
 @worker_ready.connect
 def on_worker_ready(**kwargs):
-    logger.info("Celery worker ready")
+    logger.info("celery_worker_ready")

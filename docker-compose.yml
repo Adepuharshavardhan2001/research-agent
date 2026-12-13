@@ -1,23 +1,29 @@
-version: "3.8"
-
 services:
   redis:
     image: redis:7-alpine
     container_name: research-redis
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
     restart: unless-stopped
 
   celery:
     build: .
     container_name: research-celery
-    command: celery -A app.celery_worker.celery worker --loglevel=info
+    command: celery -A app.celery_worker.celery worker --loglevel=info --concurrency=1
+    env_file:
+      - .env
     environment:
       REDIS_URL: redis://redis:6379/0
       GROQ_API_KEY: ${GROQ_API_KEY}
       TAVILY_API_KEY: ${TAVILY_API_KEY}
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   api:
@@ -25,10 +31,19 @@ services:
     container_name: research-api
     ports:
       - "8001:8000"
+    env_file:
+      - .env
     environment:
       REDIS_URL: redis://redis:6379/0
       GROQ_API_KEY: ${GROQ_API_KEY}
       TAVILY_API_KEY: ${TAVILY_API_KEY}
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped

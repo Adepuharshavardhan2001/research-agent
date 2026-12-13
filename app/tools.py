@@ -31,12 +31,31 @@ from app.schemas import (
 
 logger = structlog.get_logger()
 
-tavily = TavilyClient(api_key=TAVILY_API_KEY)
+_tavily_client: TavilyClient | None = None
+
+
+def _get_tavily_client() -> TavilyClient:
+    global _tavily_client
+    if _tavily_client is None:
+        _tavily_client = TavilyClient(api_key=TAVILY_API_KEY)
+    return _tavily_client
 
 
 # ============================================================
-# Internal: HTML fetching with retries + timeouts
+# Internal: Search & HTML fetching with retries + timeouts
 # ============================================================
+
+@retry(
+    stop=stop_after_attempt(SEARCH_MAX_RETRIES),
+    wait=wait_exponential(multiplier=1, min=1, max=8),
+    reraise=True,
+)
+def _tavily_search_with_retry(query: str, max_results: int) -> dict:
+    return _get_tavily_client().search(
+        query=query,
+        max_results=max_results,
+    )
+
 
 @retry(
     stop=stop_after_attempt(READ_MAX_RETRIES),
@@ -54,7 +73,7 @@ def _fetch_html(url: str) -> str | None:
         )
         response.raise_for_status()
 
-        content_type = response.headers.get("Content-Type", "").lower()
+        content_type = (response.headers.get("Content-Type") or "").lower()
         if "html" not in content_type:
             logger.warning("non_html_content", url=url, content_type=content_type)
             return None
@@ -68,7 +87,8 @@ def _fetch_html(url: str) -> str | None:
         logger.warning("fetch_connection_error", url=url)
         raise
     except requests.HTTPError as e:
-        logger.warning("fetch_http_error", url=url, status=e.response.status_code)
+        status_code = getattr(e.response, "status_code", None)
+        logger.warning("fetch_http_error", url=url, status=status_code)
         return None
     except Exception as e:
         logger.error("fetch_unexpected_error", url=url, error=str(e))
@@ -91,7 +111,7 @@ def search_web(query: str, max_results: int = DEFAULT_SEARCH_RESULTS) -> SearchO
         return SearchOutput(results=[], success=False, error=f"Invalid input: {e}")
 
     try:
-        raw = tavily.search(
+        raw = _tavily_search_with_retry(
             query=validated.query,
             max_results=min(validated.max_results, MAX_SEARCH_RESULTS),
         )
@@ -106,11 +126,11 @@ def search_web(query: str, max_results: int = DEFAULT_SEARCH_RESULTS) -> SearchO
             if r.get("url")
         ]
 
-        logger.info("search_success", query=query, count=len(results))
+        logger.info("search_success", query=validated.query, count=len(results))
         return SearchOutput(results=results, success=True)
 
     except Exception as e:
-        logger.error("search_failed", query=query, error=str(e))
+        logger.error("search_failed", query=validated.query, error=str(e))
         return SearchOutput(results=[], success=False, error=str(e))
 
 
@@ -124,7 +144,7 @@ def read_article(url: str, max_chars: int = DEFAULT_MAX_CHARS) -> ReadOutput:
     Always returns a ReadOutput — never raises.
     """
     try:
-        validated = ReadInput(url=url, max_chars=max_chars)
+        validated = ReadInput(url=url, max_chars=min(max_chars, MAX_ARTICLE_CHARS))
     except ValidationError as e:
         logger.error("read_invalid_input", url=url, error=str(e))
         return ReadOutput(url=url, text="", success=False, error=f"Invalid input: {e}")

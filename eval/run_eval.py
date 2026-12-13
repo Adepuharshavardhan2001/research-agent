@@ -3,7 +3,6 @@ Eval harness for the research agent.
 
 Runs the agent on all topics in eval/test_topics.json, measures:
 - success rate
-- average steps
 - average tokens (prompt + completion)
 - average cost (USD)
 - average latency (seconds)
@@ -17,19 +16,20 @@ import json
 import time
 import sys
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 # Ensure project root is on sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import structlog
-
 from app.agent import research_agent
-
-logger = structlog.get_logger()
 
 TOPICS_FILE = Path(__file__).parent / "test_topics.json"
 RESULTS_FILE = Path(__file__).parent / "results.json"
+
+FAILURE_PREFIXES = (
+    "Report generation failed:",
+    "Insufficient data",
+)
 
 # Rough Groq pricing (update as needed) — $/1M tokens
 GROQ_INPUT_PRICE_PER_M = 0.15
@@ -45,7 +45,7 @@ def estimate_cost(prompt_tokens: int, completion_tokens: int) -> float:
 
 def keyword_coverage(report: str, keywords: list[str]) -> float:
     """Fraction of expected keywords present in the report (case-insensitive)."""
-    if not keywords:
+    if not keywords or not report:
         return 0.0
     lower = report.lower()
     hits = sum(1 for k in keywords if k.lower() in lower)
@@ -54,35 +54,41 @@ def keyword_coverage(report: str, keywords: list[str]) -> float:
 
 def citation_coverage(report: str) -> int:
     """Count how many 'source:' citations are in the report."""
-    return report.lower().count("source:")
+    return report.lower().count("source:") if report else 0
 
 
-def run_single_topic(entry: dict) -> dict:
+def run_single_topic(entry: dict, index: int, total_topics: int) -> dict:
     topic = entry["topic"]
     keywords = entry.get("expected_keywords", [])
 
-    print(f"\n→ [{entry['id']}/10] {topic}")
+    print(f"\n→ [{index}/{total_topics}] {topic}")
 
-    start = time.time()
+    start = time.perf_counter()
     error = None
     report = ""
     try:
         report = research_agent(topic)
     except Exception as e:
         error = str(e)
-    elapsed = time.time() - start
+    elapsed = time.perf_counter() - start
 
-    # Try to extract tokens from the report generation log if possible
-    # (report.py logs prompt_tokens / completion_tokens — we approximate here)
-    # Fall back to length-based estimate
-    approx_prompt_tokens = 4000  # baseline from observed runs
-    approx_completion_tokens = min(len(report) // 4, 4000)  # 4 chars/token rough
+    is_valid_report = (
+        bool(report)
+        and not error
+        and not report.strip().startswith(FAILURE_PREFIXES)
+    )
+    if not error and report.strip().startswith(FAILURE_PREFIXES):
+        error = report.strip()[:120]
+
+    # Rough token estimate across multi-step agent loop + final report generation
+    approx_prompt_tokens = 8500 if is_valid_report else 2000
+    approx_completion_tokens = min(len(report) // 4, 4000)
 
     return {
-        "id": entry["id"],
+        "id": entry.get("id", index),
         "topic": topic,
         "category": entry.get("category"),
-        "success": bool(report) and not error,
+        "success": is_valid_report,
         "error": error,
         "report_length": len(report),
         "latency_seconds": round(elapsed, 2),
@@ -97,17 +103,22 @@ def run_single_topic(entry: dict) -> dict:
 
 
 def main():
-    with open(TOPICS_FILE) as f:
+    with open(TOPICS_FILE, encoding="utf-8") as f:
         topics = json.load(f)
+
+    if not topics:
+        print(f"No topics found in {TOPICS_FILE}")
+        return
 
     print("=" * 70)
     print(f"Running eval on {len(topics)} topics")
-    print(f"Started at: {datetime.now().isoformat(timespec='seconds')}")
+    print(f"Started at: {datetime.now(timezone.utc).isoformat(timespec='seconds')}")
     print("=" * 70)
 
-    results = []
-    for entry in topics:
-        results.append(run_single_topic(entry))
+    results = [
+        run_single_topic(entry, idx, len(topics))
+        for idx, entry in enumerate(topics, 1)
+    ]
 
     # Aggregate
     total = len(results)
@@ -119,7 +130,7 @@ def main():
     avg_report_len = sum(r["report_length"] for r in results) / total
 
     summary = {
-        "run_at": datetime.now().isoformat(timespec="seconds"),
+        "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "topics_count": total,
         "successes": successes,
         "success_rate": round(successes / total, 2),
@@ -133,7 +144,7 @@ def main():
         "avg_report_length_chars": round(avg_report_len, 0),
     }
 
-    with open(RESULTS_FILE, "w") as f:
+    with open(RESULTS_FILE, "w", encoding="utf-8") as f:
         json.dump({"summary": summary, "results": results}, f, indent=2)
 
     # Print summary table
