@@ -1,305 +1,161 @@
-# Autonomous AI Research Agent
+Autonomous Agentic Research System
+An asynchronous, production-deployed AI research agent built with FastAPI, Celery, Redis, Groq (openai/gpt-oss-120b), and Tavily Search. Given any research topic, the agent plans search queries, executes multi-step web retrieval through a Pydantic-validated tool registry, caches intermediate and final results in Redis, and synthesizes a structured, citation-backed report.
 
-An agentic research system where an LLM decides what to search, what to read, and when to stop — then produces a cited research report. Built with FastAPI, Celery, Redis, Groq, and Tavily.
+Live Swagger UI: http://16.179.185.10:8000/docs
 
-![Python](https://img.shields.io/badge/Python-3.12-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)
-![Celery](https://img.shields.io/badge/Celery-5.4-green)
-![Redis](https://img.shields.io/badge/Redis-8-red)
-![Tests](https://img.shields.io/badge/tests-31%20passing-brightgreen)
-![Eval](https://img.shields.io/badge/eval-100%25%20success-brightgreen)
+Repository: https://github.com/Adepuharshavardhan2001/research-agent
 
----
+Architecture & Workflow:
 
-## 🔗 Live Demo
+<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/8759b650-4831-4219-a29b-061ac7072fb8" />
 
-**Try it now:** [http://13.233.96.119/docs](http://13.233.96.119/docs)
+Key Engineering Features
+Asynchronous Task Execution: Decouples HTTP request handling from multi-step LLM/search execution using FastAPI + Celery + Redis, preventing request timeouts on complex queries.
 
-Deployed on AWS EC2 (t3.micro, Ubuntu) behind nginx with systemd-managed FastAPI + Celery services.
+Function-Calling & Pydantic Tool Registry: Validates tool arguments and schemas strictly at runtime before executing external web searches.
 
-![Swagger UI](docs/screenshots/live_deployment.png)
+Redis Caching & Memory (24h TTL): Deduplicates repeated research topics and persists task state and results across worker processes.
 
----
+Fault-Tolerant API Calls: Uses Tenacity exponential backoff and fallback recovery to handle transient LLM or search API rate limits.
 
-## The Problem
+Structured Grounded Synthesis: Enforces inline source attribution and explicitly flags missing evidence rather than fabricating unsupported claims.
 
-Researching a new topic manually takes **1–2 hours**: open 10+ tabs, read articles, take notes, write a summary. Existing tools fail you:
-
-- **Google** gives you links, not answers.
-- **ChatGPT** gives answers, but hallucinates and doesn't cite sources.
-- **Perplexity Pro** starts at $20/month.
-- **OpenAI Deep Research** costs $200/month.
-
-**This project solves that.** Give it a topic; it autonomously researches and returns a cited report for **~$0.0015 per run** — a fraction of the cost of alternatives.
-
----
-
-## How It Works
-
-Unlike a fixed pipeline, this is a true **agentic loop**: at every step, an LLM decides the next action.
-
-
-
-
-**The LLM decides every step** using Groq's function-calling API with three tools: `search_web`, `read_article`, and `finish`.
-
----
-
-## Features
-
-### Agentic Core
-- **LLM-driven loop** — the model picks its next action (search / read / finish)
-- **Self-termination** — the LLM calls `finish` with reasoning when it has enough
-- **Adaptive behavior** — if a source fails, the LLM picks another
-- **Max-step guardrail** — bounded execution, no infinite loops
-- **Deduplication** — the same URL or query is never processed twice
-- **Fallback pipeline** — if the LLM fails, a linear pipeline runs instead
-
-### Production Reliability
-- **Retries with exponential backoff** — via `tenacity`, on network failures
-- **Timeouts on every HTTP call** — no hung processes
-- **Structured logging** — every decision logged via `structlog`
-- **Idempotency** — the same topic returns the cached report (24h TTL)
-- **Task crash recovery** — Celery `acks_late` + `reject_on_worker_lost`
-
-### Contracts & Validation
-- **Pydantic tool contracts** — every tool has typed inputs and outputs
-- **Validated API requests** — `ResearchRequest`, `TaskStatusResponse`
-- **Structured errors** — tools return `success: bool` + `error: str`, never crash
-
-### Report Quality
-- **Citation grounding** — every claim includes `(source: <url>)`
-- **Refusal path** — the LLM says "insufficient data" instead of hallucinating
-- **Truncation control** — bounded context sent to the LLM
-
----
-
-## Evaluation Results
-
-Run on **10 topics** spanning AI/ML, data, MLOps, and ethics:
-
-| Metric | Result |
-|---|---|
-| **Success rate** | **100%** (10/10 topics) |
-| **Avg latency** | 59.3 seconds |
-| **Avg cost per report** | **$0.00153** |
-| **Avg keyword coverage** | 90% |
-| **Avg citations per report** | 21.2 |
-| **Avg report length** | 6,189 chars |
-
-**Comparison:**
-
-| Tool | Cost per report |
-|---|---|
-| **This project** | **$0.0015** |
-| Perplexity Pro | ~$0.20 |
-| OpenAI Deep Research | ~$2.00+ |
-
-**Failure handling in practice:** During the eval, 20 URLs were read. Two failed (one 403 from CDC.gov, one 404 from a stale link). The tool returned `success=False` (no crash), the LLM saw the failure and picked an alternative source. **All 10 topics still completed successfully.**
-
-Run the eval yourself:
-
-
-python eval/run_eval.py
+Automated Test Suite: Includes 31 unit and integration tests (pytest) covering API endpoints, tool registry validation, caching, and agent execution loops.
 
 Tech Stack
+Layer
 
-Layer	Technology
-API	FastAPI, Uvicorn
-Async Tasks	Celery 5.4, Redis 8
-LLM	Groq (openai/gpt-oss-120b) with function calling
-Web Search	Tavily API
-Content Extraction	Requests, BeautifulSoup4
-Validation	Pydantic v2
-Reliability	tenacity (retries), structlog (logging)
-Testing	pytest (31 tests)
-Deployment	AWS EC2, systemd, nginx
-Containerization	Docker, Docker Compose
+Technology
 
-Quick Start
+API Framework
 
+FastAPI, Uvicorn, Pydantic v2
+
+Task Queue & Broker
+
+Celery, Redis
+
+LLM Inference
+
+Groq API (openai/gpt-oss-120b)
+
+Web Retrieval
+
+Tavily Python SDK
+
+Reliability & Logging
+
+Tenacity, Structlog, Tiktoken
+
+Testing
+
+Pytest, HTTPX
+
+Cloud Deployment
+
+AWS EC2 (Ubuntu 24.04), Python 3.12, systemd
+
+Project Structure
+research-agent/
+├── app/
+│   ├── __init__.py
+│   ├── agent.py            # Multi-step tool-calling & synthesis loop
+│   ├── cache.py            # Redis caching & task state persistence
+│   ├── celery_worker.py    # Celery application & worker configuration
+│   ├── config.py           # Environment configuration & model defaults
+│   ├── main.py             # FastAPI routes (/research, /status, /health)
+│   ├── models.py           # Pydantic request/response schemas
+│   ├── tasks.py            # Asynchronous Celery task definitions
+│   └── tools.py            # Pydantic-validated Tavily search tool registry
+├── tests/                  # Pytest unit & integration test suite (31 tests)
+├── .env.example            # Template for environment variables
+├── requirements.txt        # Python 3.12 verified dependencies
+└── README.md               # Project documentation
+
+API Endpoints
+1. Submit a Research Task
+POST /research
+
+Request Body:
+
+{
+  "topic": "Compare hybrid vector-BM25 retrieval with cross-encoder reranking versus agentic multi-step RAG architectures for enterprise document Q&A in 2026"
+}
+
+Response (202 Accepted / 200 OK):
+
+{
+  "task_id": "8b349907-8e8e-4ae8-90ea-a995fe54fdfe",
+  "status": "processing"
+}
+
+2. Poll Task Status & Retrieve Report
+GET /status/{task_id}
+
+Response (completed):
+
+{
+  "task_id": "8b349907-8e8e-4ae8-90ea-a995fe54fdfe",
+  "status": "completed",
+  "result": {
+    "topic": "Compare hybrid vector-BM25 retrieval...",
+    "report": "## Executive Summary\n...",
+    "cached": false
+  },
+  "error": null
+}
+
+Quick curl Test Against Live Deployment
+# 1. Start a research job
+curl -X POST "http://16.179.185.10:8000/research" \
+  -H "Content-Type: application/json" \
+  -d '{"topic": "Key architectural patterns for production LLM agent tool-calling and memory management in 2026"}'
+
+# 2. Fetch the completed report (replace <task_id>)
+curl "http://16.179.185.10:8000/status/<task_id>"
+
+Local Setup & Installation
 Prerequisites
+Python 3.12+
 
-Python 3.12 (3.11 also works; 3.13/3.14 may need Rust for some packages)
+Redis Server running locally (redis://localhost:6379/0)
 
-Redis 7+ running on localhost:6379
+API keys for Groq and Tavily
 
-Groq API key — https://console.groq.com
-
-Tavily API key — https://tavily.com
-
-1. Clone
-
+1. Clone & Create Virtual Environment
 git clone https://github.com/Adepuharshavardhan2001/research-agent.git
 cd research-agent
-
-2. Set up environment
-
-
-python -m venv venv
-source venv/bin/activate    # Windows: venv\Scripts\activate
+python3 -m venv venv
+source venv/bin/activate        # Windows Git Bash: source venv/Scripts/activate
 pip install -r requirements.txt
-Create .env (copy from .env.example):
 
-env
+2. Configure Environment Variables
+Create a .env file in the project root:
 
 GROQ_API_KEY=your_groq_api_key
 TAVILY_API_KEY=your_tavily_api_key
-REDIS_URL=redis://localhost:6379/0
 GROQ_MODEL=openai/gpt-oss-120b
+REDIS_URL=redis://localhost:6379/0
+MAX_TOKENS=4096
 
-3. Start Redis
+3. Run the Services (Two Terminals)
+Terminal 1 — FastAPI Server:
 
-docker run -d -p 6379:6379 --name research-redis redis:7-alpine
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
-4. Run the API + worker (2 terminals)
+Terminal 2 — Celery Worker:
 
-Terminal 1 — Celery worker:
+celery -A app.celery_worker:celery_app worker --loglevel=info
 
+4. Run Tests
+pytest -v
 
-python -m celery -A app.celery_worker.celery worker --loglevel=info --pool=solo
-(On Linux/Mac, replace --pool=solo with --concurrency=1.)
+Production Deployment (AWS EC2 + systemd)
+On Ubuntu 24.04 EC2, both processes run as managed systemd background services (research-api.service and research-worker.service) with automatic restarts on boot or failure:
 
-Terminal 2 — FastAPI:
+# Check service status
+sudo systemctl status research-api research-worker --no-pager
 
-bash
-python -m uvicorn app.main:app --reload --port 8000
-5. Try it
-Open Swagger UI: http://localhost:8000/docs
-
-Or use curl:
-
-
-curl -X POST http://localhost:8000/research \
-  -H "Content-Type: application/json" \
-  -d '{"topic": "retrieval augmented generation evaluation methods"}'
-Response:
-
-json
-{"task_id": "83038c2a-...", "status": "queued"}
-Poll for the result:
-
-bash
-curl http://localhost:8000/status/83038c2a-...
-Final response:
-
-json
-{
-  "task_id": "83038c2a-...",
-  "status": "completed",
-  "result": {
-    "topic": "retrieval augmented generation evaluation methods",
-    "report": "Executive Summary\n- Evaluation of RAG systems requires... (source: https://...)",
-    "cached": false
-  }
-}
-
-6. Or use Docker Compose
-
-docker-compose up -d
-This starts Redis, the Celery worker, and the API together.
-
-Deployment (AWS EC2)
-
-The app is deployed on AWS EC2 (t3.micro, Ubuntu) with:
-
-systemd services for FastAPI and Celery (Restart=always)
-
-nginx reverse proxy on port 80 → 127.0.0.1:8000
-
-Redis running locally on 127.0.0.1:6379
-
-2 GB swap added (t3.micro has only 1 GB RAM)
-
-Service files
-/etc/systemd/system/research-api.service:
-
-
-[Unit]
-Description=Research Agent FastAPI
-After=network.target redis-server.service
-Requires=redis-server.service
-
-[Service]
-Type=simple
-User=ubuntu
-WorkingDirectory=/home/ubuntu/research-agent
-EnvironmentFile=/home/ubuntu/research-agent/.env
-ExecStart=/home/ubuntu/research-agent/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-/etc/systemd/system/research-celery.service:
-
-ini
-[Unit]
-
-Description=Research Agent Celery Worker
-After=network.target redis-server.service
-Requires=redis-server.service
-
-[Service]
-Type=simple
-User=ubuntu
-WorkingDirectory=/home/ubuntu/research-agent
-EnvironmentFile=/home/ubuntu/research-agent/.env
-ExecStart=/home/ubuntu/research-agent/venv/bin/celery -A app.celery_worker.celery worker --loglevel=info --concurrency=1
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-
-nginx config
-/etc/nginx/sites-available/research:
-
-server {
-    listen 80;
-    server_name _;
-
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-
-Deploy commands
-
-sudo apt install -y python3.12 python3.12-venv python3-pip redis-server nginx git
-
-git clone https://github.com/Adepuharshavardhan2001/research-agent.git
-
-cd research-agent
-
-python3.12 -m venv venv
-
-source venv/bin/activate
-
-pip install -r requirements.txt
-
-# create .env with API keys
-
-sudo systemctl enable research-api research-celery
-sudo systemctl start research-api research-celery
-
-Running Tests
-
-python -m pytest tests/ -v
-Expected:
-
-
-31 passed in ~3s
-All tests use mocks for external services (Groq, Tavily, requests) — no API calls, no network.
-
-API Reference
-Method	Endpoint	Description
-GET	/health	Liveness check
-GET	/ready	Readiness check (pings Redis)
-POST	/research	Submit a topic — returns task_id (202)
-GET	/status/{task_id}	Poll task status + result
-GET	/docs	Swagger UI (auto-generated)
+# Restart after pulling updates
+git pull origin main
+sudo systemctl restart research-api research-worker
