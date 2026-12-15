@@ -27,7 +27,7 @@ TAVILY_API_KEY = _get_str("TAVILY_API_KEY", "")
 REDIS_URL = _get_str("REDIS_URL", "redis://localhost:6379/0")
 
 # ---------- Models ----------
-GROQ_MODEL = _get_str("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_MODEL = _get_str("GROQ_MODEL", "openai/gpt-oss-120b")
 GROQ_TEMPERATURE = _get_float("GROQ_TEMPERATURE", 0.3)
 GROQ_MAX_TOKENS = _get_int("GROQ_MAX_TOKENS", 2000)
 GROQ_TIMEOUT_SECONDS = _get_int("GROQ_TIMEOUT_SECONDS", 30)
