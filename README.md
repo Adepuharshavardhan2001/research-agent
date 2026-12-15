@@ -56,24 +56,9 @@ Cloud Deployment
 AWS EC2 (Ubuntu 24.04), Python 3.12, systemd
 
 Project Structure
-research-agent/
-│
-├── app/
-│   ├── __init__.py          # Package initialization
-│   ├── agent.py             # Multi-step tool-calling and synthesis loop
-│   ├── cache.py             # Redis caching and task state persistence
-│   ├── celery_worker.py     # Celery application and worker configuration
-│   ├── config.py            # Environment configuration and model defaults
-│   ├── main.py              # FastAPI routes (/research, /status, /health)
-│   ├── models.py            # Pydantic request/response schemas
-│   ├── tasks.py             # Asynchronous Celery task definitions
-│   └── tools.py             # Pydantic-validated Tavily search tool registry
-│
-├── tests/                   # Pytest unit and integration test suite (31 tests)
-│
-├── .env.example             # Template for environment variables
-├── requirements.txt         # Python 3.12 verified dependencies
-└── README.md                # Project documentation
+
+<img width="329" height="211" alt="image" src="https://github.com/user-attachments/assets/fa16bf6d-5b3a-459b-bd3d-3498a03a2bde" />
+
 
 API Endpoints
 1. Submit a Research Task
