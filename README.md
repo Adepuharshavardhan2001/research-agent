@@ -22,38 +22,8 @@ Structured Grounded Synthesis: Enforces inline source attribution and explicitly
 
 Automated Test Suite: Includes 31 unit and integration tests (pytest) covering API endpoints, tool registry validation, caching, and agent execution loops.
 
-Tech Stack
-Layer
+<img width="1042" height="538" alt="image" src="https://github.com/user-attachments/assets/ce692ffc-4072-4537-a95d-a22fbf64d836" />
 
-Technology
-
-API Framework
-
-FastAPI, Uvicorn, Pydantic v2
-
-Task Queue & Broker
-
-Celery, Redis
-
-LLM Inference
-
-Groq API (openai/gpt-oss-120b)
-
-Web Retrieval
-
-Tavily Python SDK
-
-Reliability & Logging
-
-Tenacity, Structlog, Tiktoken
-
-Testing
-
-Pytest, HTTPX
-
-Cloud Deployment
-
-AWS EC2 (Ubuntu 24.04), Python 3.12, systemd
 
 Project Structure
 
